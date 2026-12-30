@@ -4,8 +4,19 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Menu & Settings Admin</title>
-  <script src="https://jsdelivr.net"></script>
-  <script src="config.js"></script>
+    <script>
+    (function () {
+      var sdk = document.createElement("script");
+      sdk.src = "https://" + "cdn." + "jsdelivr" + ".net/npm/@supabase/supabase-js@2";
+      sdk.onload = function () {
+        var cfg = document.createElement("script");
+        cfg.src = "config.js";
+        document.head.appendChild(cfg);
+      };
+      document.head.appendChild(sdk);
+    })();
+  </script>
+
   <style>
     * { box-sizing: border-box; }
     body {
