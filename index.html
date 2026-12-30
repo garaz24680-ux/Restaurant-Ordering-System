@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Tabletop Menu & Ordering</title>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://jsdelivr.net"></script>
   <script src="config.js"></script>
   <style>
     :root {
@@ -268,13 +268,20 @@
     async function loadAll() {
       const tableNum = Number(tableSelect.value) || Number(new URLSearchParams(location.search).get("table")) || 1;
       const [sRes, mRes, oRes] = await Promise.all([
-        db.from("settings").select("*").eq("id", 1).single(),
+        db.from("settings").select("*").eq("id", 1).maybeSingle(),
         db.from("menu_items").select("*").order("category").order("name"),
         db.from("orders").select("*").eq("table_num", tableNum).eq("paid", false).order("created_at", { ascending: false })
       ]);
+
+      if (mRes.error) {
+        console.error("Supabase menu_items error:", mRes.error);
+        menuGrid.innerHTML = `<p style="color:#991b1b;font-weight:600;">Could not load menu: ${mRes.error.message} (code: ${mRes.error.code || "none"})</p>`;
+        return;
+      }
+
       if (sRes.data) settings = sRes.data;
-      if (mRes.data) menu = mRes.data;
-      if (oRes.data) tableOrders = oRes.data;
+      menu = mRes.data || [];
+      tableOrders = oRes.data || [];
 
       document.getElementById("brandTitle").textContent = settings.restaurant_name;
       document.getElementById("taxLabel").textContent = `Tax (${Math.round(Number(settings.tax_rate) * 100)}%)`;
@@ -283,6 +290,10 @@
       renderMenu();
       renderCart();
       renderHistory();
+
+      if (menu.length === 0) {
+        menuGrid.innerHTML = `<p style="color:#6b655c;">Connected to Supabase, but <code>menu_items</code> has 0 rows.</p>`;
+      }
     }
 
     tableSelect.addEventListener("change", () => {
@@ -485,7 +496,7 @@
           ${[0, 0.15, 0.18, 0.2].map(v => `<button type="button" class="tip-btn ${tipPercent === v ? "active" : ""}" data-t="${v}">${v === 0 ? "No Tip" : `${v * 100}%`}</button>`).join("")}
         </div>
         <label><input type="radio" name="pm" value="Card" ${paymentMethod === "Card" ? "checked" : ""} /> Card</label>
-        <label style="margin-left:12px;"><input type="radio" name="pm" value="Tap Wallet" ${paymentMethod === "Tap Wallet" ? "checked" : ""} /> Tap Wallet</label>`;
+        <label style="margin-left:12px;"><input type="radio" name="pm" value="Apple/Google Pay" ${paymentMethod === "Apple/Google Pay" ? "checked" : ""} /> Apple/Google Pay</label>`;
       receiptBody.querySelectorAll(".tip-btn").forEach(b => b.onclick = () => { tipPercent = Number(b.dataset.t); renderReceipt(); });
       receiptBody.querySelectorAll("input[name='pm']").forEach(r => r.onchange = () => { paymentMethod = r.value; });
       payNowBtn.style.display = "inline-block";
