@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tabletop Menu & Ordering</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <style>
+    :root {
+      --bg: #f6f4f0;
+      --card: #ffffff;
+      --text: #1f1d1a;
+      --muted: #6b655c;
+      --accent: #c84b31;
+      --border: #e5dfd5;
+      --ok: #2e7d4f;
+      --warn: #b4690e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 76px;
+      overscroll-behavior: none;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 24px;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    header h1 { margin: 0; font-size: 1.35rem; }
+    select {
+      padding: 8px 12px;
+      font-size: 1rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr 350px;
+      gap: 24px;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .tab {
+      padding: 10px 16px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab.active { background: var(--text); color: #fff; border-color: var(--text); }
+    .menu-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+      gap: 16px;
+    }
+    .item-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .item-card.sold-out { opacity: 0.6; }
+    .photo-wrap { position: relative; height: 140px; background: #ebe6dd; }
+    .photo-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .sold-badge {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: #1f1d1a;
+      color: #fff;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 4px 8px;
+      border-radius: 6px;
+    }
+    .item-body {
+      padding: 14px 16px 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+      flex: 1;
+    }
+    .item-body h3 { margin: 0 0 6px; font-size: 1.05rem; }
+    .item-body p { margin: 0; font-size: 0.9rem; color: var(--muted); }
+    .item-footer { display: flex; align-items: center; justify-content: space-between; }
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-outline { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+    .btn-ok { background: var(--ok); }
+    .cart {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      height: fit-content;
+      position: sticky;
+      top: 84px;
+    }
+    .cart-list { list-style: none; padding: 0; margin: 0 0 14px; display: flex; flex-direction: column; gap: 10px; }
+    .cart-row { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    .mods-line { font-size: 0.82rem; color: var(--muted); }
+    .qty-controls { display: flex; align-items: center; gap: 6px; }
+    .qty-btn { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); font-weight: 700; cursor: pointer; }
+    textarea { width: 100%; min-height: 60px; border-radius: 8px; border: 1px solid var(--border); padding: 8px; font-family: inherit; margin-bottom: 12px; }
+    .totals div { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 0.95rem; }
+    .totals .grand { font-weight: 700; font-size: 1.1rem; border-top: 1px solid var(--border); padding-top: 8px; }
+    .full-btn { width: 100%; margin-top: 10px; padding: 12px; }
+    .status { margin-top: 12px; padding: 10px; border-radius: 8px; background: #e9f5ee; color: var(--ok); font-size: 0.9rem; font-weight: 600; display: none; }
+    .history { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 0.85rem; color: var(--muted); }
+    .service-bar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: var(--card);
+      border-top: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      z-index: 20;
+    }
+    .service-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    dialog { border: none; border-radius: 16px; padding: 22px; width: min(460px, 92vw); max-height: 88vh; overflow-y: auto; }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+    .mod-group { margin: 12px 0; padding-top: 10px; border-top: 1px solid var(--border); }
+    .mod-option { display: flex; justify-content: space-between; padding: 6px 0; font-size: 0.92rem; }
+    .receipt-paper { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #faf9f6; border: 1px dashed #bdb5a8; border-radius: 10px; padding: 14px; margin: 12px 0; font-size: 0.88rem; }
+    .receipt-row { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+    .tip-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0; }
+    .tip-btn { padding: 8px 4px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); font-weight: 600; cursor: pointer; }
+    .tip-btn.active { background: var(--text); color: #fff; }
+    .modal-footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+    @media (max-width: 820px) {
+      .layout { grid-template-columns: 1fr; }
+      .cart { position: static; }
+      .service-bar { flex-direction: column; align-items: stretch; }
+      body { padding-bottom: 126px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1 id="brandTitle">Corner Kitchen</h1>
+    <label><strong>Table</strong> <select id="tableSelect"></select></label>
+  </header>
+
+  <main class="layout">
+    <section>
+      <div class="tabs" id="categoryTabs"></div>
+      <div class="menu-grid" id="menuGrid"></div>
+    </section>
+
+    <aside class="cart">
+      <h2>Your Order (<span id="tableLabel">Table 1</span>)</h2>
+      <ul class="cart-list" id="cartList"></ul>
+      <textarea id="kitchenNote" placeholder="Allergies or kitchen notes (optional)"></textarea>
+      <div class="totals">
+        <div><span>Subtotal</span><span id="subtotal">$0.00</span></div>
+        <div><span id="taxLabel">Tax (8%)</span><span id="tax">$0.00</span></div>
+        <div class="grand"><span>Total</span><span id="total">$0.00</span></div>
+      </div>
+      <button class="btn full-btn" id="sendOrderBtn" disabled>Send Order to Kitchen</button>
+      <div class="status" id="statusBox"></div>
+      <div class="history" id="historyBox"></div>
+    </aside>
+  </main>
+
+  <footer class="service-bar">
+    <span id="serviceFeedback" style="font-weight: 600; color: var(--warn);">Need help or ready to wrap up?</span>
+    <div class="service-actions">
+      <button class="btn btn-outline" type="button" id="callServerBtn">Call Server</button>
+      <button class="btn btn-outline" type="button" id="requestCheckBtn">Request Check</button>
+      <button class="btn btn-ok" type="button" id="viewReceiptBtn">View Receipt &amp; Pay</button>
+    </div>
+  </footer>
+
+  <dialog id="modDialog">
+    <h3 id="modTitle" style="margin: 0 0 4px;"></h3>
+    <p id="modDesc" style="margin: 0; font-size: 0.9rem; color: var(--muted);"></p>
+    <div id="modGroups"></div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" type="button" id="modCancelBtn">Cancel</button>
+      <button class="btn" type="button" id="modConfirmBtn">Add Item</button>
+    </div>
+  </dialog>
+
+  <dialog id="receiptDialog">
+    <h3 style="margin: 0 0 4px;">Digital Receipt</h3>
+    <div id="receiptBody"></div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" type="button" id="receiptCloseBtn">Close</button>
+      <button class="btn btn-ok" type="button" id="payNowBtn">Pay Now (Demo)</button>
+    </div>
+  </dialog>
+
+  <script>
+    let settings = { restaurant_name: "Corner Kitchen", tax_rate: 0.08, table_count: 20 };
+    let menu = [];
+    let tableOrders = [];
+    let activeCategory = "All";
+    let pendingItem = null;
+    let tipPercent = 0.18;
+    let paymentMethod = "Card";
+    let lastPaidReceipt = null;
+    const cart = new Map();
+
+    const tableSelect = document.getElementById("tableSelect");
+    const tableLabel = document.getElementById("tableLabel");
+    const categoryTabs = document.getElementById("categoryTabs");
+    const menuGrid = document.getElementById("menuGrid");
+    const cartList = document.getElementById("cartList");
+    const kitchenNote = document.getElementById("kitchenNote");
+    const sendOrderBtn = document.getElementById("sendOrderBtn");
+    const statusBox = document.getElementById("statusBox");
+    const historyBox = document.getElementById("historyBox");
+    const serviceFeedback = document.getElementById("serviceFeedback");
+    const modDialog = document.getElementById("modDialog");
+    const modGroups = document.getElementById("modGroups");
+    const modConfirmBtn = document.getElementById("modConfirmBtn");
+    const receiptDialog = document.getElementById("receiptDialog");
+    const receiptBody = document.getElementById("receiptBody");
+    const payNowBtn = document.getElementById("payNowBtn");
+
+    function populateTables(count) {
+      const current = Number(tableSelect.value) || Number(new URLSearchParams(location.search).get("table")) || 1;
+      tableSelect.innerHTML = "";
+      for (let i = 1; i <= count; i++) {
+        const opt = document.createElement("option");
+        opt.value = i;
+        opt.textContent = `Table ${i}`;
+        tableSelect.appendChild(opt);
+      }
+      tableSelect.value = String(Math.min(Math.max(current, 1), count));
+      tableLabel.textContent = `Table ${tableSelect.value}`;
+    }
+
+    async function loadAll() {
+      const tableNum = Number(tableSelect.value) || Number(new URLSearchParams(location.search).get("table")) || 1;
+      const [sRes, mRes, oRes] = await Promise.all([
+        db.from("settings").select("*").eq("id", 1).single(),
+        db.from("menu_items").select("*").order("category").order("name"),
+        db.from("orders").select("*").eq("table_num", tableNum).eq("paid", false).order("created_at", { ascending: false })
+      ]);
+      if (sRes.data) settings = sRes.data;
+      if (mRes.data) menu = mRes.data;
+      if (oRes.data) tableOrders = oRes.data;
+
+      document.getElementById("brandTitle").textContent = settings.restaurant_name;
+      document.getElementById("taxLabel").textContent = `Tax (${Math.round(Number(settings.tax_rate) * 100)}%)`;
+      populateTables(Number(settings.table_count) || 20);
+      renderTabs();
+      renderMenu();
+      renderCart();
+      renderHistory();
+    }
+
+    tableSelect.addEventListener("change", () => {
+      lastPaidReceipt = null;
+      tableLabel.textContent = `Table ${tableSelect.value}`;
+      loadAll();
+    });
+
+    function renderTabs() {
+      const cats = ["All", ...new Set(menu.map(i => i.category))];
+      if (!cats.includes(activeCategory)) activeCategory = "All";
+      categoryTabs.innerHTML = "";
+      cats.forEach(cat => {
+        const btn = document.createElement("button");
+        btn.className = `tab ${cat === activeCategory ? "active" : ""}`;
+        btn.textContent = cat;
+        btn.onclick = () => { activeCategory = cat; renderTabs(); renderMenu(); };
+        categoryTabs.appendChild(btn);
+      });
+    }
+
+    function renderMenu() {
+      menuGrid.innerHTML = "";
+      const list = activeCategory === "All" ? menu : menu.filter(i => i.category === activeCategory);
+      list.forEach(item => {
+        const mods = Array.isArray(item.modifiers) ? item.modifiers : [];
+        const card = document.createElement("article");
+        card.className = `item-card ${item.sold_out ? "sold-out" : ""}`;
+        card.innerHTML = `
+          <div class="photo-wrap">
+            <img src="${item.photo_url || dishArt(item.name)}" alt="${item.name}" />
+            ${item.sold_out ? `<span class="sold-badge">Sold Out</span>` : ""}
+          </div>
+          <div class="item-body">
+            <div><h3>${item.name}</h3><p>${item.description || ""}</p></div>
+            <div class="item-footer">
+              <strong>${money(item.price)}</strong>
+              <button class="btn" type="button" ${item.sold_out ? "disabled" : ""}>
+                ${item.sold_out ? "Sold Out" : mods.length ? "Customize" : "Add"}
+              </button>
+            </div>
+          </div>`;
+        if (!item.sold_out) {
+          card.querySelector("button").onclick = () => mods.length ? openModModal(item) : addLine(item, [], 0);
+        }
+        menuGrid.appendChild(card);
+      });
+    }
+
+    function openModModal(item) {
+      pendingItem = item;
+      document.getElementById("modTitle").textContent = item.name;
+      document.getElementById("modDesc").textContent = item.description || "";
+      modGroups.innerHTML = "";
+      (item.modifiers || []).forEach((g, gi) => {
+        const sec = document.createElement("div");
+        sec.className = "mod-group";
+        sec.innerHTML = `<h4 style="margin:0 0 6px;">${g.label}</h4>`;
+        (g.choices || []).forEach((c, ci) => {
+          const checked = g.type === "radio" && ci === 0 ? "checked" : "";
+          const row = document.createElement("label");
+          row.className = "mod-option";
+          row.innerHTML = `<span><input type="${g.type}" name="m-${gi}" value="${c.name}" data-extra="${c.extra || 0}" ${checked} /> ${c.name}</span><span>${Number(c.extra) > 0 ? `+${money(c.extra)}` : "Included"}</span>`;
+          sec.appendChild(row);
+        });
+        modGroups.appendChild(sec);
+      });
+      updateModBtn();
+      modDialog.showModal();
+    }
+
+    function selectedMods() {
+      const inputs = [...modGroups.querySelectorAll("input:checked")];
+      return { names: inputs.map(i => i.value), extra: inputs.reduce((s, i) => s + Number(i.dataset.extra), 0) };
+    }
+
+    function updateModBtn() {
+      if (!pendingItem) return;
+      modConfirmBtn.textContent = `Add Item - ${money(Number(pendingItem.price) + selectedMods().extra)}`;
+    }
+
+    modGroups.addEventListener("change", updateModBtn);
+    document.getElementById("modCancelBtn").onclick = () => modDialog.close();
+    modConfirmBtn.onclick = () => {
+      if (!pendingItem) return;
+      const { names, extra } = selectedMods();
+      addLine(pendingItem, names, extra);
+      modDialog.close();
+    };
+
+    function addLine(item, mods, extra) {
+      const key = `${item.id}|${mods.join(",")}`;
+      const existing = cart.get(key);
+      if (existing) existing.qty += 1;
+      else cart.set(key, { id: item.id, name: item.name, mods, price: Number(item.price) + extra, qty: 1 });
+      lastPaidReceipt = null;
+      statusBox.style.display = "none";
+      renderCart();
+    }
+
+    function renderCart() {
+      cartList.innerHTML = "";
+      let subtotal = 0;
+      if (cart.size === 0) {
+        cartList.innerHTML = `<li style="color:var(--muted);">No items added yet.</li>`;
+      } else {
+        cart.forEach((entry, key) => {
+          subtotal += entry.price * entry.qty;
+          const li = document.createElement("li");
+          li.className = "cart-row";
+          li.innerHTML = `
+            <div>
+              <strong>${entry.name}</strong>
+              ${entry.mods.length ? `<div class="mods-line">${entry.mods.join(", ")}</div>` : ""}
+              <small>${money(entry.price * entry.qty)}</small>
+            </div>
+            <div class="qty-controls">
+              <button class="qty-btn" type="button">-</button>
+              <span>${entry.qty}</span>
+              <button class="qty-btn" type="button">+</button>
+            </div>`;
+          const [minus, plus] = li.querySelectorAll("button");
+          minus.onclick = () => { entry.qty -= 1; if (entry.qty <= 0) cart.delete(key); renderCart(); };
+          plus.onclick = () => { entry.qty += 1; renderCart(); };
+          cartList.appendChild(li);
+        });
+      }
+      const tax = subtotal * Number(settings.tax_rate);
+      document.getElementById("subtotal").textContent = money(subtotal);
+      document.getElementById("tax").textContent = money(tax);
+      document.getElementById("total").textContent = money(subtotal + tax);
+      sendOrderBtn.disabled = cart.size === 0;
+    }
+
+    sendOrderBtn.onclick = async () => {
+      const tableNum = Number(tableSelect.value);
+      const { error } = await db.from("orders").insert({
+        table_num: tableNum,
+        items: [...cart.values()],
+        note: kitchenNote.value.trim(),
+        status: "new",
+        paid: false
+      });
+      if (error) {
+        statusBox.textContent = `Could not send order: ${error.message}`;
+        statusBox.style.display = "block";
+        return;
+      }
+      cart.clear();
+      kitchenNote.value = "";
+      statusBox.textContent = `Order sent to kitchen for Table ${tableNum}.`;
+      statusBox.style.display = "block";
+      await loadAll();
+    };
+
+    function renderHistory() {
+      if (!tableOrders.length) { historyBox.textContent = ""; return; }
+      historyBox.innerHTML = `<strong>Open tab (Table ${tableSelect.value})</strong>` +
+        tableOrders.slice(0, 3).map(o => `<div>${(o.items || []).map(i => `${i.qty}x ${i.name}`).join(", ")}</div>`).join("");
+    }
+
+    function renderReceipt() {
+      const tableNum = Number(tableSelect.value);
+      const taxRate = Number(settings.tax_rate);
+      if (lastPaidReceipt && lastPaidReceipt.table === tableNum) {
+        receiptBody.innerHTML = `
+          <div class="receipt-paper">
+            <strong>${settings.restaurant_name}</strong><br />
+            Table ${tableNum} &bull; PAID (${lastPaidReceipt.method})
+            <hr />
+            <div class="receipt-row"><span>Subtotal</span><span>${money(lastPaidReceipt.subtotal)}</span></div>
+            <div class="receipt-row"><span>Tax</span><span>${money(lastPaidReceipt.tax)}</span></div>
+            <div class="receipt-row"><span>Tip</span><span>${money(lastPaidReceipt.tip)}</span></div>
+            <div class="receipt-row"><strong>Total Paid</strong><strong>${money(lastPaidReceipt.grand)}</strong></div>
+          </div>`;
+        payNowBtn.style.display = "none";
+        return;
+      }
+      const items = tableOrders.flatMap(o => o.items || []);
+      if (!items.length) {
+        receiptBody.innerHTML = `<p style="color:var(--muted);">No unpaid orders for Table ${tableNum} yet.</p>`;
+        payNowBtn.style.display = "none";
+        return;
+      }
+      const subtotal = items.reduce((s, i) => s + i.qty * i.price, 0);
+      const tax = subtotal * taxRate;
+      const tip = subtotal * tipPercent;
+      const grand = subtotal + tax + tip;
+      receiptBody.innerHTML = `
+        <div class="receipt-paper">
+          <strong>${settings.restaurant_name}</strong> &bull; Table ${tableNum}<hr />
+          ${items.map(i => `<div class="receipt-row"><span>${i.qty}x ${i.name}</span><span>${money(i.qty * i.price)}</span></div>`).join("")}
+          <hr />
+          <div class="receipt-row"><span>Subtotal</span><span>${money(subtotal)}</span></div>
+          <div class="receipt-row"><span>Tax</span><span>${money(tax)}</span></div>
+          <div class="receipt-row"><span>Tip (${Math.round(tipPercent * 100)}%)</span><span>${money(tip)}</span></div>
+          <div class="receipt-row"><strong>Total Due</strong><strong>${money(grand)}</strong></div>
+        </div>
+        <div class="tip-row">
+          ${[0, 0.15, 0.18, 0.2].map(v => `<button type="button" class="tip-btn ${tipPercent === v ? "active" : ""}" data-t="${v}">${v === 0 ? "No Tip" : `${v * 100}%`}</button>`).join("")}
+        </div>
+        <label><input type="radio" name="pm" value="Card" ${paymentMethod === "Card" ? "checked" : ""} /> Card</label>
+        <label style="margin-left:12px;"><input type="radio" name="pm" value="Tap Wallet" ${paymentMethod === "Tap Wallet" ? "checked" : ""} /> Tap Wallet</label>`;
+      receiptBody.querySelectorAll(".tip-btn").forEach(b => b.onclick = () => { tipPercent = Number(b.dataset.t); renderReceipt(); });
+      receiptBody.querySelectorAll("input[name='pm']").forEach(r => r.onchange = () => { paymentMethod = r.value; });
+      payNowBtn.style.display = "inline-block";
+      payNowBtn.textContent = `Pay ${money(grand)} (Demo)`;
+    }
+
+    document.getElementById("viewReceiptBtn").onclick = () => { renderReceipt(); receiptDialog.showModal(); };
+    document.getElementById("receiptCloseBtn").onclick = () => receiptDialog.close();
+
+    payNowBtn.onclick = async () => {
+      const tableNum = Number(tableSelect.value);
+      const items = tableOrders.flatMap(o => o.items || []);
+      const subtotal = items.reduce((s, i) => s + i.qty * i.price, 0);
+      const tax = subtotal * Number(settings.tax_rate);
+      const tip = subtotal * tipPercent;
+      const grand = subtotal + tax + tip;
+      await db.from("orders").update({ paid: true }).eq("table_num", tableNum).eq("paid", false);
+      await db.from("alerts").insert({ table_num: tableNum, alert_type: `Paid ${money(grand)} (${paymentMethod})` });
+      lastPaidReceipt = { table: tableNum, method: paymentMethod, subtotal, tax, tip, grand };
+      serviceFeedback.textContent = `Table ${tableNum} paid ${money(grand)}.`;
+      await loadAll();
+      renderReceipt();
+    };
+
+    document.getElementById("callServerBtn").onclick = async () => {
+      await db.from("alerts").insert({ table_num: Number(tableSelect.value), alert_type: "Call Server" });
+      serviceFeedback.textContent = `Call Server sent for Table ${tableSelect.value}.`;
+    };
+    document.getElementById("requestCheckBtn").onclick = async () => {
+      await db.from("alerts").insert({ table_num: Number(tableSelect.value), alert_type: "Request Check" });
+      serviceFeedback.textContent = `Request Check sent for Table ${tableSelect.value}.`;
+    };
+
+    loadAll();
+    subscribeAll(loadAll);
+  </script>
+</body>
+</html>
