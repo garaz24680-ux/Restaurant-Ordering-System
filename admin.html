@@ -119,8 +119,43 @@
       .group-head, .choice-row { grid-template-columns: 1fr; }
     }
 
+    /* Sales Summary Cards */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px;
+      margin: 12px 0 16px;
+    }
+    .stat-box {
+      background: #faf8f5;
+      border: 1px solid #e5dfd5;
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .stat-label {
+      font-size: 0.78rem;
+      color: #6b655c;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .stat-value {
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+    }
+    .badge-paid { background: #dcfce7; color: #166534; }
+    .badge-open { background: #fef3c7; color: #92400e; }
+
     table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
-    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #eee8de; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #eee8de; vertical-align: top; }
   </style>
 </head>
 <body>
@@ -144,6 +179,44 @@
       </div>
       <button id="logoutBtn" class="alt" type="button">Sign Out</button>
     </div>
+
+    <section class="card">
+      <div class="topbar">
+        <h2 style="margin: 0;">Daily Sales &amp; Order History</h2>
+        <div style="display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap;">
+          <label>Date <input id="salesDate" type="date" style="width: auto;" /></label>
+          <button id="refreshSalesBtn" class="alt" type="button">Refresh</button>
+        </div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-label">Orders</div>
+          <div class="stat-value" id="statOrders">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Food &amp; Drink Subtotal</div>
+          <div class="stat-value" id="statSubtotal">$0.00</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Est. Total (with tax)</div>
+          <div class="stat-value" id="statTotal">$0.00</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Paid / Open</div>
+          <div class="stat-value" id="statPaidOpen">0 / 0</div>
+        </div>
+      </div>
+
+      <div style="overflow-x: auto;">
+        <table>
+          <thead>
+            <tr><th>Time</th><th>Table</th><th>Items</th><th>Subtotal</th><th>Payment</th></tr>
+          </thead>
+          <tbody id="ordersTable"></tbody>
+        </table>
+      </div>
+    </section>
 
     <section class="card">
       <h2>Restaurant Settings</h2>
@@ -203,6 +276,7 @@
 
       let editingId = null;
       let activeUserId = null;
+      let currentTaxRate = 0.08;
       let draftGroups = [];
 
       const loginView = document.getElementById("loginView");
@@ -211,6 +285,16 @@
       const settingsMsg = document.getElementById("settingsMsg");
       const itemMsg = document.getElementById("itemMsg");
       const modGroupsList = document.getElementById("modGroupsList");
+      const salesDateInput = document.getElementById("salesDate");
+
+      function localDateValue(dateObj) {
+        const y = dateObj.getFullYear();
+        const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+        const d = String(dateObj.getDate()).padStart(2, "0");
+        return `${y}-${m}-${d}`;
+      }
+
+      salesDateInput.value = localDateValue(new Date());
 
       function setMessage(el, text, isError = false) {
         el.textContent = text;
@@ -319,6 +403,80 @@
         renderModifierBuilder();
       }
 
+      async function loadSales() {
+        const picked = salesDateInput.value || localDateValue(new Date());
+        const start = new Date(`${picked}T00:00:00`);
+        const end = new Date(`${picked}T23:59:59.999`);
+
+        const { data, error } = await db
+          .from("orders")
+          .select("*")
+          .gte("created_at", start.toISOString())
+          .lte("created_at", end.toISOString())
+          .order("created_at", { ascending: false });
+
+        const tbody = document.getElementById("ordersTable");
+        tbody.innerHTML = "";
+
+        if (error) {
+          tbody.innerHTML = `<tr><td colspan="5" style="color:#991b1b;">Could not load orders: ${error.message}</td></tr>`;
+          return;
+        }
+
+        const orders = data || [];
+        let totalSubtotal = 0;
+        let paidCount = 0;
+
+        orders.forEach(order => {
+          const items = Array.isArray(order.items) ? order.items : [];
+          const orderSub = items.reduce((sum, i) => sum + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
+          totalSubtotal += orderSub;
+          if (order.paid) paidCount += 1;
+
+          const timeText = order.created_at
+            ? new Date(order.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+            : "";
+
+          const tr = document.createElement("tr");
+
+          const tdTime = document.createElement("td");
+          tdTime.textContent = timeText;
+
+          const tdTable = document.createElement("td");
+          tdTable.textContent = `Table ${order.table_num}`;
+
+          const tdItems = document.createElement("td");
+          tdItems.textContent = items.map(i => {
+            const modText = Array.isArray(i.mods) && i.mods.length ? ` (${i.mods.join(", ")})` : "";
+            return `${i.qty}x ${i.name}${modText}`;
+          }).join(", ");
+
+          const tdSub = document.createElement("td");
+          tdSub.textContent = money(orderSub);
+
+          const tdPay = document.createElement("td");
+          const badge = document.createElement("span");
+          badge.className = `badge ${order.paid ? "badge-paid" : "badge-open"}`;
+          badge.textContent = order.paid ? "Paid" : "Open";
+          tdPay.appendChild(badge);
+
+          tr.append(tdTime, tdTable, tdItems, tdSub, tdPay);
+          tbody.appendChild(tr);
+        });
+
+        if (orders.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="5" style="color:#6b655c;">No orders recorded on ${picked}.</td></tr>`;
+        }
+
+        document.getElementById("statOrders").textContent = String(orders.length);
+        document.getElementById("statSubtotal").textContent = money(totalSubtotal);
+        document.getElementById("statTotal").textContent = money(totalSubtotal * (1 + currentTaxRate));
+        document.getElementById("statPaidOpen").textContent = `${paidCount} / ${orders.length - paidCount}`;
+      }
+
+      salesDateInput.onchange = loadSales;
+      document.getElementById("refreshSalesBtn").onclick = loadSales;
+
       async function loadAdmin() {
         const [sRes, mRes] = await Promise.all([
           db.from("settings").select("*").eq("id", 1).maybeSingle(),
@@ -326,6 +484,7 @@
         ]);
 
         if (sRes.data) {
+          currentTaxRate = Number(sRes.data.tax_rate) || 0;
           document.getElementById("setName").value = sRes.data.restaurant_name;
           document.getElementById("setTax").value = sRes.data.tax_rate;
           document.getElementById("setTables").value = sRes.data.table_count;
@@ -383,16 +542,23 @@
 
           tbody.appendChild(tr);
         });
+
+        await loadSales();
       }
 
       document.getElementById("saveSettingsBtn").onclick = async () => {
+        const nextTax = Number(document.getElementById("setTax").value) || 0;
         const { error } = await db.from("settings").update({
           restaurant_name: document.getElementById("setName").value.trim() || "Corner Kitchen",
-          tax_rate: Number(document.getElementById("setTax").value) || 0,
+          tax_rate: nextTax,
           table_count: Number(document.getElementById("setTables").value) || 1
         }).eq("id", 1);
         if (error) setMessage(settingsMsg, error.message, true);
-        else setMessage(settingsMsg, "Settings saved.");
+        else {
+          currentTaxRate = nextTax;
+          setMessage(settingsMsg, "Settings saved.");
+          loadSales();
+        }
       };
 
       document.getElementById("saveItemBtn").onclick = async () => {
