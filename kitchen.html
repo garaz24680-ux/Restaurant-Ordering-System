@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kitchen Display Screen</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <style>
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #171717; color: #f5f5f4; padding: 20px; }
+    header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #3a3a3a; padding-bottom: 12px; margin-bottom: 18px; }
+    .panel { background: #242424; border: 1px solid #3a3a3a; border-radius: 12px; padding: 14px; margin-bottom: 18px; }
+    .stock-list, .alerts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .stock-btn { background: #2f2f2f; color: #fff; border: 1px solid #444; border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+    .stock-btn.out { background: #7f1d1d; text-decoration: line-through; }
+    .pill { background: #d97706; padding: 8px 12px; border-radius: 10px; display: flex; gap: 8px; align-items: center; font-weight: 600; }
+    .pill.paid { background: #2e7d4f; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+    .ticket { background: #242424; border: 2px solid #3a3a3a; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
+    .ticket.ready { border-color: #2e7d4f; opacity: 0.78; }
+    button { border: none; border-radius: 8px; padding: 8px 12px; font-weight: 600; cursor: pointer; color: #fff; background: #e05a3f; }
+    .ready-btn { background: #2e7d4f; }
+    .dark-btn { background: #111; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1 style="margin:0;">Kitchen Display Screen</h1>
+    <button class="dark-btn" id="clearReadyBtn">Clear Ready</button>
+  </header>
+
+  <section class="panel">
+    <h2 style="margin:0 0 10px; font-size:0.95rem; color:#a8a29e;">86 / Sold-Out Toggles</h2>
+    <div class="stock-list" id="stockList"></div>
+  </section>
+
+  <section class="alerts" id="alertsBar"></section>
+  <section class="grid" id="ticketsGrid"></section>
+
+  <script>
+    async function loadKitchen() {
+      const [mRes, aRes, oRes] = await Promise.all([
+        db.from("menu_items").select("*").order("name"),
+        db.from("alerts").select("*").order("created_at", { ascending: false }),
+        db.from("orders").select("*").order("created_at", { ascending: false })
+      ]);
+
+      const stockList = document.getElementById("stockList");
+      stockList.innerHTML = "";
+      (mRes.data || []).forEach(item => {
+        const btn = document.createElement("button");
+        btn.className = `stock-btn ${item.sold_out ? "out" : ""}`;
+        btn.textContent = item.sold_out ? `${item.name} (Sold Out)` : item.name;
+        btn.onclick = async () => {
+          await db.from("menu_items").update({ sold_out: !item.sold_out }).eq("id", item.id);
+          loadKitchen();
+        };
+        stockList.appendChild(btn);
+      });
+
+      const alertsBar = document.getElementById("alertsBar");
+      alertsBar.innerHTML = "";
+      (aRes.data || []).forEach(a => {
+        const pill = document.createElement("div");
+        pill.className = `pill ${String(a.alert_type).startsWith("Paid") ? "paid" : ""}`;
+        pill.innerHTML = `<span>Table ${a.table_num}: ${a.alert_type}</span><button class="dark-btn">Dismiss</button>`;
+        pill.querySelector("button").onclick = async () => {
+          await db.from("alerts").delete().eq("id", a.id);
+          loadKitchen();
+        };
+        alertsBar.appendChild(pill);
+      });
+
+      const grid = document.getElementById("ticketsGrid");
+      grid.innerHTML = "";
+      (oRes.data || []).forEach(o => {
+        const card = document.createElement("article");
+        card.className = `ticket ${o.status === "ready" ? "ready" : ""}`;
+        const itemsHtml = (o.items || []).map(i => `<li><strong>${i.qty}x ${i.name}</strong>${i.mods?.length ? `<div style="color:#a8a29e;font-size:0.85rem;">${i.mods.join(", ")}</div>` : ""}</li>`).join("");
+        card.innerHTML = `
+          <div>
+            <strong>Table ${o.table_num} ${o.paid ? "(PAID)" : ""}</strong>
+            <ul style="list-style:none;padding:8px 0 0;margin:0;">${itemsHtml}</ul>
+            ${o.note ? `<p style="color:#fcd34d;font-size:0.88rem;">Note: ${o.note}</p>` : ""}
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="ready-btn">${o.status === "ready" ? "Reopen" : "Mark Ready"}</button>
+            <button>Bump</button>
+          </div>`;
+        const [toggleBtn, bumpBtn] = card.querySelectorAll("button");
+        toggleBtn.onclick = async () => {
+          await db.from("orders").update({ status: o.status === "ready" ? "new" : "ready" }).eq("id", o.id);
+          loadKitchen();
+        };
+        bumpBtn.onclick = async () => {
+          await db.from("orders").delete().eq("id", o.id);
+          loadKitchen();
+        };
+        grid.appendChild(card);
+      });
+    }
+
+    document.getElementById("clearReadyBtn").onclick = async () => {
+      await db.from("orders").delete().eq("status", "ready");
+      loadKitchen();
+    };
+
+    loadKitchen();
+    subscribeAll(loadKitchen);
+  </script>
+</body>
+</html>
