@@ -4,19 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Menu & Settings Admin</title>
-    <script>
-    (function () {
-      var sdk = document.createElement("script");
-      sdk.src = "https://" + "cdn." + "jsdelivr" + ".net/npm/@supabase/supabase-js@2";
-      sdk.onload = function () {
-        var cfg = document.createElement("script");
-        cfg.src = "config.js";
-        document.head.appendChild(cfg);
-      };
-      document.head.appendChild(sdk);
-    })();
-  </script>
-
+  <script src="https://jsdelivr.net"></script>
+  <script src="config.js"></script>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -185,6 +174,7 @@
 
   <script>
     let editingId = null;
+    let activeUserId = null;
     let draftGroups = [];
 
     const loginView = document.getElementById("loginView");
@@ -432,13 +422,20 @@
     };
 
     function syncSession(session) {
-      if (session?.user) {
+      const user = session?.user || null;
+      if (user) {
         loginView.classList.add("hidden");
         adminView.classList.remove("hidden");
-        document.getElementById("signedInUser").textContent = `Signed in as ${session.user.email}`;
-        renderModifierBuilder();
-        loadAdmin();
+        document.getElementById("signedInUser").textContent = `Signed in as ${user.email}`;
+        if (activeUserId !== user.id) {
+          activeUserId = user.id;
+          setTimeout(() => {
+            renderModifierBuilder();
+            loadAdmin();
+          }, 0);
+        }
       } else {
+        activeUserId = null;
         adminView.classList.add("hidden");
         loginView.classList.remove("hidden");
       }
@@ -446,10 +443,6 @@
 
     db.auth.onAuthStateChange((_event, session) => {
       syncSession(session);
-    });
-
-    db.auth.getSession().then(({ data }) => {
-      syncSession(data?.session || null);
     });
   </script>
 </body>
