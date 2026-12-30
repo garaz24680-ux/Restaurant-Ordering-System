@@ -4,14 +4,25 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Menu & Settings Admin</title>
-    <script>
+  <script>
     (function () {
       var sdk = document.createElement("script");
       sdk.src = "https://" + "cdn." + "jsdelivr" + ".net/npm/@supabase/supabase-js@2";
       sdk.onload = function () {
         var cfg = document.createElement("script");
         cfg.src = "config.js";
+        cfg.onload = function () {
+          if (window.initAdmin) window.initAdmin();
+        };
+        cfg.onerror = function () {
+          var el = document.getElementById("loginError");
+          if (el) el.textContent = "Failed to load config.js.";
+        };
         document.head.appendChild(cfg);
+      };
+      sdk.onerror = function () {
+        var el = document.getElementById("loginError");
+        if (el) el.textContent = "Failed to load Supabase SDK.";
       };
       document.head.appendChild(sdk);
     })();
@@ -184,277 +195,295 @@
   </div>
 
   <script>
-    let editingId = null;
-    let activeUserId = null;
-    let draftGroups = [];
+    let started = false;
 
-    const loginView = document.getElementById("loginView");
-    const adminView = document.getElementById("adminView");
-    const loginError = document.getElementById("loginError");
-    const settingsMsg = document.getElementById("settingsMsg");
-    const itemMsg = document.getElementById("itemMsg");
-    const modGroupsList = document.getElementById("modGroupsList");
+    window.initAdmin = function () {
+      if (started) return;
+      started = true;
 
-    function setMessage(el, text, isError = false) {
-      el.textContent = text;
-      el.className = `msg ${isError ? "err" : "ok"}`;
-    }
+      let editingId = null;
+      let activeUserId = null;
+      let draftGroups = [];
 
-    function renderModifierBuilder() {
-      modGroupsList.innerHTML = "";
-      if (draftGroups.length === 0) {
-        modGroupsList.innerHTML = `<p style="margin: 10px 0 0; font-size: 0.86rem; color: #6b655c;">No modifier groups yet. Click "+ Add Modifier Group" for sizes, cooking temps, or toppings.</p>`;
-        return;
+      const loginView = document.getElementById("loginView");
+      const adminView = document.getElementById("adminView");
+      const loginError = document.getElementById("loginError");
+      const settingsMsg = document.getElementById("settingsMsg");
+      const itemMsg = document.getElementById("itemMsg");
+      const modGroupsList = document.getElementById("modGroupsList");
+
+      function setMessage(el, text, isError = false) {
+        el.textContent = text;
+        el.className = `msg ${isError ? "err" : "ok"}`;
       }
 
-      draftGroups.forEach((group, gIdx) => {
-        const box = document.createElement("div");
-        box.className = "mod-group-card";
+      function renderModifierBuilder() {
+        modGroupsList.innerHTML = "";
+        if (draftGroups.length === 0) {
+          modGroupsList.innerHTML = `<p style="margin: 10px 0 0; font-size: 0.86rem; color: #6b655c;">No modifier groups yet. Click "+ Add Modifier Group" for sizes, cooking temps, or toppings.</p>`;
+          return;
+        }
 
-        const head = document.createElement("div");
-        head.className = "group-head";
+        draftGroups.forEach((group, gIdx) => {
+          const box = document.createElement("div");
+          box.className = "mod-group-card";
 
-        const labelInput = document.createElement("input");
-        labelInput.placeholder = "Group name (e.g. Size, Toppings)";
-        labelInput.value = group.label;
-        labelInput.oninput = () => { group.label = labelInput.value; };
+          const head = document.createElement("div");
+          head.className = "group-head";
 
-        const typeSelect = document.createElement("select");
-        typeSelect.innerHTML = `
-          <option value="radio">Pick one (radio)</option>
-          <option value="checkbox">Pick multiple (checkbox)</option>
-        `;
-        typeSelect.value = group.type === "checkbox" ? "checkbox" : "radio";
-        typeSelect.onchange = () => { group.type = typeSelect.value; };
+          const labelInput = document.createElement("input");
+          labelInput.placeholder = "Group name (e.g. Size, Toppings)";
+          labelInput.value = group.label;
+          labelInput.oninput = () => { group.label = labelInput.value; };
 
-        const removeGroupBtn = document.createElement("button");
-        removeGroupBtn.type = "button";
-        removeGroupBtn.className = "del";
-        removeGroupBtn.textContent = "Remove Group";
-        removeGroupBtn.onclick = () => {
-          draftGroups.splice(gIdx, 1);
-          renderModifierBuilder();
-        };
+          const typeSelect = document.createElement("select");
+          typeSelect.innerHTML = `
+            <option value="radio">Pick one (radio)</option>
+            <option value="checkbox">Pick multiple (checkbox)</option>
+          `;
+          typeSelect.value = group.type === "checkbox" ? "checkbox" : "radio";
+          typeSelect.onchange = () => { group.type = typeSelect.value; };
 
-        head.append(labelInput, typeSelect, removeGroupBtn);
-        box.appendChild(head);
-
-        group.choices.forEach((choice, cIdx) => {
-          const cRow = document.createElement("div");
-          cRow.className = "choice-row";
-
-          const nameInput = document.createElement("input");
-          nameInput.placeholder = "Option name (e.g. Large, Bacon)";
-          nameInput.value = choice.name;
-          nameInput.oninput = () => { choice.name = nameInput.value; };
-
-          const extraInput = document.createElement("input");
-          extraInput.type = "number";
-          extraInput.step = "0.01";
-          extraInput.placeholder = "Extra $ (0)";
-          extraInput.value = choice.extra;
-          extraInput.oninput = () => { choice.extra = Number(extraInput.value) || 0; };
-
-          const removeChoiceBtn = document.createElement("button");
-          removeChoiceBtn.type = "button";
-          removeChoiceBtn.className = "alt";
-          removeChoiceBtn.textContent = "Remove";
-          removeChoiceBtn.onclick = () => {
-            group.choices.splice(cIdx, 1);
+          const removeGroupBtn = document.createElement("button");
+          removeGroupBtn.type = "button";
+          removeGroupBtn.className = "del";
+          removeGroupBtn.textContent = "Remove Group";
+          removeGroupBtn.onclick = () => {
+            draftGroups.splice(gIdx, 1);
             renderModifierBuilder();
           };
 
-          cRow.append(nameInput, extraInput, removeChoiceBtn);
-          box.appendChild(cRow);
+          head.append(labelInput, typeSelect, removeGroupBtn);
+          box.appendChild(head);
+
+          group.choices.forEach((choice, cIdx) => {
+            const cRow = document.createElement("div");
+            cRow.className = "choice-row";
+
+            const nameInput = document.createElement("input");
+            nameInput.placeholder = "Option name (e.g. Large, Bacon)";
+            nameInput.value = choice.name;
+            nameInput.oninput = () => { choice.name = nameInput.value; };
+
+            const extraInput = document.createElement("input");
+            extraInput.type = "number";
+            extraInput.step = "0.01";
+            extraInput.placeholder = "Extra $ (0)";
+            extraInput.value = choice.extra;
+            extraInput.oninput = () => { choice.extra = Number(extraInput.value) || 0; };
+
+            const removeChoiceBtn = document.createElement("button");
+            removeChoiceBtn.type = "button";
+            removeChoiceBtn.className = "alt";
+            removeChoiceBtn.textContent = "Remove";
+            removeChoiceBtn.onclick = () => {
+              group.choices.splice(cIdx, 1);
+              renderModifierBuilder();
+            };
+
+            cRow.append(nameInput, extraInput, removeChoiceBtn);
+            box.appendChild(cRow);
+          });
+
+          const addChoiceBtn = document.createElement("button");
+          addChoiceBtn.type = "button";
+          addChoiceBtn.className = "alt";
+          addChoiceBtn.style.width = "fit-content";
+          addChoiceBtn.textContent = "+ Add Option";
+          addChoiceBtn.onclick = () => {
+            group.choices.push({ name: "", extra: 0 });
+            renderModifierBuilder();
+          };
+
+          box.appendChild(addChoiceBtn);
+          modGroupsList.appendChild(box);
         });
-
-        const addChoiceBtn = document.createElement("button");
-        addChoiceBtn.type = "button";
-        addChoiceBtn.className = "alt";
-        addChoiceBtn.style.width = "fit-content";
-        addChoiceBtn.textContent = "+ Add Option";
-        addChoiceBtn.onclick = () => {
-          group.choices.push({ name: "", extra: 0 });
-          renderModifierBuilder();
-        };
-
-        box.appendChild(addChoiceBtn);
-        modGroupsList.appendChild(box);
-      });
-    }
-
-    document.getElementById("addGroupBtn").onclick = () => {
-      draftGroups.push({
-        label: "",
-        type: "radio",
-        choices: [{ name: "", extra: 0 }]
-      });
-      renderModifierBuilder();
-    };
-
-    function resetForm() {
-      editingId = null;
-      draftGroups = [];
-      document.getElementById("formHeading").textContent = "Add Menu Item";
-      ["itemName", "itemCat", "itemPrice", "itemPhoto", "itemDesc"].forEach(id => {
-        document.getElementById(id).value = "";
-      });
-      renderModifierBuilder();
-    }
-
-    async function loadAdmin() {
-      const [sRes, mRes] = await Promise.all([
-        db.from("settings").select("*").eq("id", 1).maybeSingle(),
-        db.from("menu_items").select("*").order("category").order("name")
-      ]);
-
-      if (sRes.data) {
-        document.getElementById("setName").value = sRes.data.restaurant_name;
-        document.getElementById("setTax").value = sRes.data.tax_rate;
-        document.getElementById("setTables").value = sRes.data.table_count;
       }
 
-      const tbody = document.getElementById("menuTable");
-      tbody.innerHTML = "";
-      (mRes.data || []).forEach(item => {
-        const modCount = Array.isArray(item.modifiers) ? item.modifiers.length : 0;
-        const tr = document.createElement("tr");
-        tr.innerHTML = `
-          <td><strong>${item.name}</strong></td>
-          <td>${item.category}</td>
-          <td>${money(item.price)}</td>
-          <td>${modCount} group${modCount === 1 ? "" : "s"}</td>
-          <td>${item.sold_out ? "Sold Out" : "Available"}</td>
-          <td style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button class="alt" type="button">Edit</button>
-            <button class="alt" type="button">${item.sold_out ? "Restock" : "Mark 86"}</button>
-            <button class="del" type="button">Delete</button>
-          </td>`;
-        const [editBtn, stockBtn, delBtn] = tr.querySelectorAll("button");
-
-        editBtn.onclick = () => {
-          editingId = item.id;
-          document.getElementById("formHeading").textContent = `Editing: ${item.name}`;
-          document.getElementById("itemName").value = item.name;
-          document.getElementById("itemCat").value = item.category;
-          document.getElementById("itemPrice").value = item.price;
-          document.getElementById("itemPhoto").value = item.photo_url || "";
-          document.getElementById("itemDesc").value = item.description || "";
-          draftGroups = (Array.isArray(item.modifiers) ? item.modifiers : []).map(g => ({
-            label: g.label || "",
-            type: g.type === "checkbox" ? "checkbox" : "radio",
-            choices: (Array.isArray(g.choices) ? g.choices : []).map(c => ({
-              name: c.name || "",
-              extra: Number(c.extra) || 0
-            }))
-          }));
-          renderModifierBuilder();
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        };
-
-        stockBtn.onclick = async () => {
-          const { error } = await db.from("menu_items").update({ sold_out: !item.sold_out }).eq("id", item.id);
-          if (error) setMessage(itemMsg, error.message, true);
-          else loadAdmin();
-        };
-
-        delBtn.onclick = async () => {
-          const { error } = await db.from("menu_items").delete().eq("id", item.id);
-          if (error) setMessage(itemMsg, error.message, true);
-          else loadAdmin();
-        };
-
-        tbody.appendChild(tr);
-      });
-    }
-
-    document.getElementById("saveSettingsBtn").onclick = async () => {
-      const { error } = await db.from("settings").update({
-        restaurant_name: document.getElementById("setName").value.trim() || "Corner Kitchen",
-        tax_rate: Number(document.getElementById("setTax").value) || 0,
-        table_count: Number(document.getElementById("setTables").value) || 1
-      }).eq("id", 1);
-      if (error) setMessage(settingsMsg, error.message, true);
-      else setMessage(settingsMsg, "Settings saved.");
-    };
-
-    document.getElementById("saveItemBtn").onclick = async () => {
-      const name = document.getElementById("itemName").value.trim();
-      if (!name) {
-        setMessage(itemMsg, "Enter a dish name first.", true);
-        return;
-      }
-
-      const modifiers = draftGroups
-        .map(g => ({
-          label: g.label.trim(),
-          type: g.type === "checkbox" ? "checkbox" : "radio",
-          choices: g.choices
-            .map(c => ({ name: c.name.trim(), extra: Number(c.extra) || 0 }))
-            .filter(c => c.name.length > 0)
-        }))
-        .filter(g => g.label.length > 0 && g.choices.length > 0);
-
-      const payload = {
-        name,
-        category: document.getElementById("itemCat").value.trim() || "Mains",
-        price: Number(document.getElementById("itemPrice").value) || 0,
-        photo_url: document.getElementById("itemPhoto").value.trim(),
-        description: document.getElementById("itemDesc").value.trim(),
-        modifiers
+      document.getElementById("addGroupBtn").onclick = () => {
+        draftGroups.push({
+          label: "",
+          type: "radio",
+          choices: [{ name: "", extra: 0 }]
+        });
+        renderModifierBuilder();
       };
 
-      const { error } = editingId
-        ? await db.from("menu_items").update(payload).eq("id", editingId)
-        : await db.from("menu_items").insert(payload);
-
-      if (error) {
-        setMessage(itemMsg, error.message, true);
-        return;
+      function resetForm() {
+        editingId = null;
+        draftGroups = [];
+        document.getElementById("formHeading").textContent = "Add Menu Item";
+        ["itemName", "itemCat", "itemPrice", "itemPhoto", "itemDesc"].forEach(id => {
+          document.getElementById(id).value = "";
+        });
+        renderModifierBuilder();
       }
-      resetForm();
-      setMessage(itemMsg, "Menu item saved.");
-      loadAdmin();
-    };
 
-    document.getElementById("resetFormBtn").onclick = resetForm;
+      async function loadAdmin() {
+        const [sRes, mRes] = await Promise.all([
+          db.from("settings").select("*").eq("id", 1).maybeSingle(),
+          db.from("menu_items").select("*").order("category").order("name")
+        ]);
 
-    document.getElementById("loginForm").onsubmit = async (e) => {
-      e.preventDefault();
-      loginError.textContent = "";
-      const email = document.getElementById("loginEmail").value.trim();
-      const password = document.getElementById("loginPassword").value;
-      const { error } = await db.auth.signInWithPassword({ email, password });
-      if (error) loginError.textContent = error.message;
-    };
-
-    document.getElementById("logoutBtn").onclick = async () => {
-      await db.auth.signOut();
-    };
-
-    function syncSession(session) {
-      const user = session?.user || null;
-      if (user) {
-        loginView.classList.add("hidden");
-        adminView.classList.remove("hidden");
-        document.getElementById("signedInUser").textContent = `Signed in as ${user.email}`;
-        if (activeUserId !== user.id) {
-          activeUserId = user.id;
-          setTimeout(() => {
-            renderModifierBuilder();
-            loadAdmin();
-          }, 0);
+        if (sRes.data) {
+          document.getElementById("setName").value = sRes.data.restaurant_name;
+          document.getElementById("setTax").value = sRes.data.tax_rate;
+          document.getElementById("setTables").value = sRes.data.table_count;
         }
-      } else {
-        activeUserId = null;
-        adminView.classList.add("hidden");
-        loginView.classList.remove("hidden");
-      }
-    }
 
-    db.auth.onAuthStateChange((_event, session) => {
-      syncSession(session);
-    });
+        const tbody = document.getElementById("menuTable");
+        tbody.innerHTML = "";
+        (mRes.data || []).forEach(item => {
+          const modCount = Array.isArray(item.modifiers) ? item.modifiers.length : 0;
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td><strong>${item.name}</strong></td>
+            <td>${item.category}</td>
+            <td>${money(item.price)}</td>
+            <td>${modCount} group${modCount === 1 ? "" : "s"}</td>
+            <td>${item.sold_out ? "Sold Out" : "Available"}</td>
+            <td style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="alt" type="button">Edit</button>
+              <button class="alt" type="button">${item.sold_out ? "Restock" : "Mark 86"}</button>
+              <button class="del" type="button">Delete</button>
+            </td>`;
+          const [editBtn, stockBtn, delBtn] = tr.querySelectorAll("button");
+
+          editBtn.onclick = () => {
+            editingId = item.id;
+            document.getElementById("formHeading").textContent = `Editing: ${item.name}`;
+            document.getElementById("itemName").value = item.name;
+            document.getElementById("itemCat").value = item.category;
+            document.getElementById("itemPrice").value = item.price;
+            document.getElementById("itemPhoto").value = item.photo_url || "";
+            document.getElementById("itemDesc").value = item.description || "";
+            draftGroups = (Array.isArray(item.modifiers) ? item.modifiers : []).map(g => ({
+              label: g.label || "",
+              type: g.type === "checkbox" ? "checkbox" : "radio",
+              choices: (Array.isArray(g.choices) ? g.choices : []).map(c => ({
+                name: c.name || "",
+                extra: Number(c.extra) || 0
+              }))
+            }));
+            renderModifierBuilder();
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          };
+
+          stockBtn.onclick = async () => {
+            const { error } = await db.from("menu_items").update({ sold_out: !item.sold_out }).eq("id", item.id);
+            if (error) setMessage(itemMsg, error.message, true);
+            else loadAdmin();
+          };
+
+          delBtn.onclick = async () => {
+            const { error } = await db.from("menu_items").delete().eq("id", item.id);
+            if (error) setMessage(itemMsg, error.message, true);
+            else loadAdmin();
+          };
+
+          tbody.appendChild(tr);
+        });
+      }
+
+      document.getElementById("saveSettingsBtn").onclick = async () => {
+        const { error } = await db.from("settings").update({
+          restaurant_name: document.getElementById("setName").value.trim() || "Corner Kitchen",
+          tax_rate: Number(document.getElementById("setTax").value) || 0,
+          table_count: Number(document.getElementById("setTables").value) || 1
+        }).eq("id", 1);
+        if (error) setMessage(settingsMsg, error.message, true);
+        else setMessage(settingsMsg, "Settings saved.");
+      };
+
+      document.getElementById("saveItemBtn").onclick = async () => {
+        const name = document.getElementById("itemName").value.trim();
+        if (!name) {
+          setMessage(itemMsg, "Enter a dish name first.", true);
+          return;
+        }
+
+        const modifiers = draftGroups
+          .map(g => ({
+            label: g.label.trim(),
+            type: g.type === "checkbox" ? "checkbox" : "radio",
+            choices: g.choices
+              .map(c => ({ name: c.name.trim(), extra: Number(c.extra) || 0 }))
+              .filter(c => c.name.length > 0)
+          }))
+          .filter(g => g.label.length > 0 && g.choices.length > 0);
+
+        const payload = {
+          name,
+          category: document.getElementById("itemCat").value.trim() || "Mains",
+          price: Number(document.getElementById("itemPrice").value) || 0,
+          photo_url: document.getElementById("itemPhoto").value.trim(),
+          description: document.getElementById("itemDesc").value.trim(),
+          modifiers
+        };
+
+        const { error } = editingId
+          ? await db.from("menu_items").update(payload).eq("id", editingId)
+          : await db.from("menu_items").insert(payload);
+
+        if (error) {
+          setMessage(itemMsg, error.message, true);
+          return;
+        }
+        resetForm();
+        setMessage(itemMsg, "Menu item saved.");
+        loadAdmin();
+      };
+
+      document.getElementById("resetFormBtn").onclick = resetForm;
+
+      document.getElementById("loginForm").onsubmit = async (e) => {
+        e.preventDefault();
+        setMessage(loginError, "Signing in...");
+        try {
+          const email = document.getElementById("loginEmail").value.trim();
+          const password = document.getElementById("loginPassword").value;
+          const { data, error } = await db.auth.signInWithPassword({ email, password });
+          if (error) {
+            setMessage(loginError, error.message, true);
+            return;
+          }
+          setMessage(loginError, "");
+          syncSession(data?.session || null);
+        } catch (err) {
+          setMessage(loginError, err.message || String(err), true);
+        }
+      };
+
+      document.getElementById("logoutBtn").onclick = async () => {
+        await db.auth.signOut();
+      };
+
+      function syncSession(session) {
+        const user = session?.user || null;
+        if (user) {
+          loginView.classList.add("hidden");
+          adminView.classList.remove("hidden");
+          document.getElementById("signedInUser").textContent = `Signed in as ${user.email}`;
+          if (activeUserId !== user.id) {
+            activeUserId = user.id;
+            setTimeout(() => {
+              renderModifierBuilder();
+              loadAdmin();
+            }, 0);
+          }
+        } else {
+          activeUserId = null;
+          adminView.classList.add("hidden");
+          loginView.classList.remove("hidden");
+        }
+      }
+
+      db.auth.onAuthStateChange((_event, session) => {
+        syncSession(session);
+      });
+    };
+
+    if (typeof db !== "undefined") window.initAdmin();
   </script>
 </body>
 </html>
